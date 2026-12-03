@@ -25,7 +25,8 @@ that folder, every folder containing a git repo is summarised in a single row
 of the table.
 
 The target folder may be specified on the command line or read from an
-environment variable ({repos_path_env_var}).
+environment variable ({repos_path_env_var}); if neither is given, the current
+directory is used.
 
 The table includes the following information for each repo:
 
@@ -88,9 +89,39 @@ flag.  It's somewhat slower, particular if also fetching from remotes.
 
 HEADER_REPO = 'repo name'
 HEADER_BRANCH = 'branch'
-HEADER_STATE = 'state'
 HEADER_TRACKING = 'tracking branch'
 HEADER_LINE = '='
+
+# One entry per character column of the state string, in order: the character
+# shown when the fact holds, and the label given to the column in the header.
+STATE_COLUMNS = (
+    ('?', 'untracked'),
+    ('+', 'new'),
+    ('m', 'unstaged modifications'),
+    ('M', 'staged modifications'),
+    ('R', 'renamed'),
+    ('v', 'unpulled'),
+    ('^', 'unpushed'),
+)
+STATE_WIDTH = len(STATE_COLUMNS)
+
+
+def stateHeaderRows():
+    """Header rows labelling each state column via a bent leader.
+
+    Row i bends column i's leader right to its label; the columns before
+    it continue down towards the table as '│':
+
+        ┌─────── ? untracked
+        │┌────── + new
+        ││┌───── m unstaged modifications
+        ...
+
+    """
+    return [
+        '│' * i + '┌' + '─' * (STATE_WIDTH - i) + ' {0} {1}'.format(char, label)
+        for i, (char, label) in enumerate(STATE_COLUMNS)
+    ]
 
 COLORS = {
     'all good': [Fore.GREEN],
@@ -149,14 +180,15 @@ def parse_args():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
-    repos_path = os.environ.get(REPOS_PATH_ENV_VAR, None)
+    repos_path = os.environ.get(REPOS_PATH_ENV_VAR) or os.curdir
     parser.add_argument(
         'path',
         nargs='?',
         metavar='PATH',
         default=repos_path,
         help=(
-            'Path to folder containing repos; default is from ' '{0} env var ("{1}")'
+            'Path to folder containing repos; default is from the {0} env var, '
+            'or the current directory if that is unset ("{1}")'
         ).format(REPOS_PATH_ENV_VAR, repos_path),
     )
     parser.add_argument(
@@ -201,10 +233,6 @@ def parse_args():
     )
 
     args = parser.parse_args()
-    if not args.path:
-        print('No path specified, and none in {0} env var'.format(REPOS_PATH_ENV_VAR))
-        print('Run "{0} -h" for more information'.format(os.path.basename(sys.argv[0])))
-        sys.exit(1)
     args.path = os.path.abspath(os.path.expanduser(args.path))
 
     return args
@@ -561,13 +589,17 @@ class SimpleOutput(OutputBase):
         """Write header rows of result table."""
         print('git summary for {0}'.format(self.path))
         print()
+        for row in stateHeaderRows():
+            self.print_repo_name('')
+            self.print_branch_name('')
+            print(row)
         self.print_repo_name(HEADER_REPO)
         self.print_branch_name(HEADER_BRANCH)
-        self.print_local_state(HEADER_STATE)
-        self.print_remote_state('  ', HEADER_TRACKING if self.tracking else None)
+        self.print_local_state('│' * STATE_WIDTH)
+        self.print_remote_state('', HEADER_TRACKING if self.tracking else None)
         self.print_repo_name(HEADER_LINE * self.max_repo_len)
         self.print_branch_name(HEADER_LINE * self.max_branch_len)
-        self.print_local_state(HEADER_LINE * 7)
+        self.print_local_state(HEADER_LINE * STATE_WIDTH)
         self.print_remote_state('', '=' * len(HEADER_TRACKING))
 
     def print_repo_name(self, repo_name):
@@ -679,8 +711,9 @@ class FancyOutput(OutputBase):
         self.monochrome = monochrome
         self.clear = clear
         self.rows = {repo.name: i for i, repo in enumerate(repos)}
-        self.row0 = 2  # 1st row of table header: column names
-        self.row1 = self.row0 + 1  # 2nd row of table header: =====
+        self.rowLabels = 2  # 1st row of table header: state column labels
+        self.row0 = self.rowLabels + STATE_WIDTH  # column names
+        self.row1 = self.row0 + 1  # last row of table header: =====
 
     def initial(self):
         """Start writing fancy output: header, repo/branch names."""
@@ -691,7 +724,7 @@ class FancyOutput(OutputBase):
         for repo in self.repos.values():
             self.repo_write(repo, 0, repo.name)
             self.repo_write(repo, self.x_b, repo.branch_name)
-            self.repo_write(repo, self.x_s, '_______')
+            self.repo_write(repo, self.x_s, '_' * STATE_WIDTH)
 
     def repo_write(self, repo, col, m):
         """Write some msg in some column for some repo."""
@@ -718,7 +751,7 @@ class FancyOutput(OutputBase):
     @property
     def x_t(self):
         """Starting column for tracking branch information."""
-        return self.x_s + 7 + 2
+        return self.x_s + STATE_WIDTH + 2
 
     def write_header(self):
         """Write header rows of result table."""
@@ -728,9 +761,10 @@ class FancyOutput(OutputBase):
         write(self.row1, 0, HEADER_LINE * self.max_repo_len)
         write(self.row0, self.x_b, HEADER_BRANCH)
         write(self.row1, self.x_b, HEADER_LINE * self.max_branch_len)
-        state_header = HEADER_STATE + '  '  # Make ==== line longer
-        write(self.row0, self.x_s, state_header)
-        write(self.row1, self.x_s, HEADER_LINE * len(state_header))
+        for i, row in enumerate(stateHeaderRows()):
+            write(self.rowLabels + i, self.x_s, row)
+        write(self.row0, self.x_s, '│' * STATE_WIDTH)
+        write(self.row1, self.x_s, HEADER_LINE * STATE_WIDTH)
         if self.tracking:
             write(self.row0, self.x_t, HEADER_TRACKING)
             write(self.row1, self.x_t, HEADER_LINE * self.max_tracking_len)

@@ -13,7 +13,7 @@ It has some nice features:
   - For speed, doesn't fetch from remotes by default (but can).
   - For prettiness, coloured output using fancy ANSI shiz (may be disabled, for monochrome output).
   - For convenience, disables all the fancy ANSI shiz automatically if it detects that output is being piped out.
-  - For convenience, a default target path can specified in an env var (was handy in my microservices case).
+  - For convenience, a default target path can specified in an env var (was handy in my microservices case); otherwise the current directory is used.
 
 The combination of the first two features (concurrent queries and concurrent output updates) means that by default the
 tool is rather fast and feels pleasantly responsive.  Either of these features may be disabled if they're causing
